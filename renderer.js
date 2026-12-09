@@ -35,6 +35,50 @@ function camera(eye,target,fov,aspect,worldUp) {
   return {...axes,eye,tan:[t*aspect,t],vp:multiply(projection,axes.matrix)};
 }
 
+function frustumPlanes(matrix) {
+  // The clip-space bounds are -w <= x, y, z <= w.
+  return [0,1,2].flatMap(axis=>[-1,1].map(sign=>
+    [0,4,8,12].map(column=>matrix[column+3]+sign*matrix[column+axis])));
+}
+
+function boundsVisible(chunk,planes) {
+  return planes.every(([x,y,z,d])=>
+    x*(x>=0?chunk.max[0]:chunk.min[0])+
+    y*(y>=0?chunk.max[1]:chunk.min[1])+
+    z*(z>=0?chunk.max[2]:chunk.min[2])+d>=-1e-5);
+}
+
+function packTerrainChunks(terrain,chunkSize=30) {
+  const {cells,side,heights,triangles,step}=terrain;
+  const indices=new Uint32Array(triangles.length);
+  const chunks=[];
+  let offset=0;
+  for(let row=0;row<cells;row+=chunkSize) {
+    for(let col=0;col<cells;col+=chunkSize) {
+      const endRow=Math.min(row+chunkSize,cells);
+      const endCol=Math.min(col+chunkSize,cells);
+      const first=offset;
+      let low=Infinity, high=-Infinity;
+      for(let y=row;y<=endRow;y++) {
+        for(let x=col;x<=endCol;x++) {
+          const height=heights[y*side+x];
+          low=Math.min(low,height);
+          high=Math.max(high,height);
+        }
+        if(y===endRow) break;
+        const start=(y*cells+col)*6;
+        const strip=triangles.subarray(start,start+(endCol-col)*6);
+        indices.set(strip,offset);
+        offset+=strip.length;
+      }
+      chunks.push({first,count:offset-first,
+        min:[col*step-WORLD,low,row*step-WORLD],
+        max:[endCol*step-WORLD,high,endRow*step-WORLD]});
+    }
+  }
+  return {indices,chunks};
+}
+
 function shadowCamera(sun) {
   const center=[0,55,-92], eye=v3.add(center,v3.scale(sun,920));
   const radius=730, near=18, far=2040;
@@ -326,7 +370,9 @@ class Renderer {
     this.normalVAO.count=segments.length/3;
     gl.bindVertexArray(this.terrainVAO.vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.index);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,terrain.triangles,gl.STATIC_DRAW);
+    const {indices,chunks}=packTerrainChunks(terrain);
+    this.terrainChunks=chunks;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.edges);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,terrain.edges,gl.STATIC_DRAW);
     gl.bindVertexArray(null);
@@ -376,7 +422,7 @@ class Renderer {
     gl.depthMask(true);
   }
 
-  drawTerrain(cam,env,pass,mode) {
+  drawTerrain(cam,env,pass,mode,culling=false) {
     const gl=this.gl;
     this.use('ground');
     this.common(cam,env,pass,mode);
@@ -387,7 +433,27 @@ class Renderer {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1,1);
     }
-    gl.drawElements(gl.TRIANGLES,this.terrain.triangles.length,gl.UNSIGNED_INT,0);
+    const total=this.terrain.triangles.length;
+    if(culling) {
+      const planes=frustumPlanes(cam.vp);
+      let first=0, count=0, submitted=0, blocks=0;
+      for(const chunk of this.terrainChunks) {
+        if(boundsVisible(chunk,planes)) {
+          if(count===0) first=chunk.first;
+          count+=chunk.count;
+          submitted+=chunk.count;
+          blocks++;
+        } else if(count) {
+          gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,first*Uint32Array.BYTES_PER_ELEMENT);
+          count=0;
+        }
+      }
+      if(count) gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,first*Uint32Array.BYTES_PER_ELEMENT);
+      this.mainTerrainStats={blocks,triangles:submitted/3};
+    } else {
+      gl.drawElements(gl.TRIANGLES,total,gl.UNSIGNED_INT,0);
+      if(pass===0) this.mainTerrainStats={blocks:this.terrainChunks.length,triangles:total/3};
+    }
     if(mode===2) gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 
@@ -461,7 +527,7 @@ class Renderer {
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     this.drawSky(cam,env,mode);
-    this.drawTerrain(cam,env,0,mode);
+    this.drawTerrain(cam,env,0,mode,settings.culling);
     if(mode===2 || mode===3) this.drawDiagnostics(cam,mode);
     if(mode===0) {
       this.drawPlants(cam,env,0,settings.quality);
