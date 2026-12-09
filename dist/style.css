@@ -89,6 +89,10 @@ output {font-variant-numeric:tabular-nums;color:var(--accent)}
 .lab-stats div {flex:1}
 .lab-stats span,.telemetry small {display:block;color:#c6d3c6;font-size:11px;letter-spacing:.08em}
 .lab-stats strong {display:block;font-size:15px;margin-top:4px;color:#f4f4e6;font-variant-numeric:tabular-nums}
+.culling-controls {display:grid;gap:6px;margin-top:13px;font-size:13px}
+.culling-controls label {display:flex;align-items:center;gap:6px;cursor:pointer}
+.culling-controls input {accent-color:var(--accent)}
+.culling-controls output {color:var(--muted);font-variant-numeric:tabular-nums}
 .hud {position:absolute;bottom:0;inset-inline:4.15vw;min-height:67px;border-top:1px solid rgba(222,237,214,.28);display:flex;justify-content:space-between;align-items:center;gap:12px}
 .telemetry {display:flex;gap:23px}
 .telemetry strong {font-variant-numeric:tabular-nums;font-size:15px;letter-spacing:.06em;line-height:1.6}
@@ -167,6 +171,19 @@ dialog dd {margin:0;color:#d4e0d7}
   .photo-tools {width:calc(100vw - 20px);flex-wrap:wrap;justify-content:space-between}
   .photo-tools input {width:70px}
   .photo-frame {bottom:20vh}
+}
+@media(max-height:560px) and (min-width:661px) {
+  body[data-page="home"] .hero {top:auto;bottom:82px;transform:none}
+  .hero h1 {font-size:clamp(56px,10vw,103px);margin:10px 0 5px}
+  .english-title,.hero-copy {margin-bottom:13px}
+}
+@media(max-width:660px) and (max-height:650px) {
+  body[data-page="home"] .hero {top:70px;transform:none}
+  .hero h1 {font-size:clamp(49px,15vw,76px);margin:9px 0 5px}
+  .hero-copy {line-height:1.45;margin-bottom:10px}
+}
+@media(max-width:660px) and (max-height:430px) {
+  body[data-page="home"] .environment {display:none}
 }
 @media(pointer:coarse) {
   body[data-page="explore"] .touch-controls,body[data-page="photo"] .touch-controls {

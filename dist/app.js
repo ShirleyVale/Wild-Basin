@@ -7,7 +7,7 @@ const mobile=matchMedia('(max-width: 660px)');
 const number=new Intl.NumberFormat('zh-CN');
 const toRad=Math.PI/180;
 const homeView={eye:[126,60,314],target:[-56,106,-416],fov:57*toRad};
-const defaults={period:2,season:1,weather:'clear',quality:mobile.matches?'economy':'standard',mode:0,cycle:false};
+const defaults={period:2,season:1,weather:'clear',quality:mobile.matches?'economy':'standard',mode:0,cycle:false,culling:true};
 const state={settings:{...defaults},config:{...DEFAULT_TERRAIN},page:'home',camera:'fly',params:false,environment:!mobile.matches};
 const view={eye:[...homeView.eye],yaw:0,pitch:0,fov:homeView.fov};
 const pressed=new Set();
@@ -89,6 +89,7 @@ function reflectControls() {
   }
   $('seed').value=state.config.seed;
   $('quality').value=settings.quality;
+  $('culling').checked=settings.culling;
 }
 
 function setPage(page) {
@@ -459,6 +460,7 @@ function wire() {
     };
   }
   $('quality').onchange=e=>{state.settings.quality=e.target.value;userQuality=true;};
+  $('culling').onchange=e=>{state.settings.culling=e.target.checked;};
 
   canvas.addEventListener('pointerdown',e=>{
     if(state.page==='tour'||e.button>0)return;
@@ -540,6 +542,12 @@ function frame(now) {
   }
   try {
     renderer.render(currentView(),{...state.settings,mode:state.settings.mode===4?1:state.settings.mode},worldTime);
+    if(state.page==='lab') {
+      const {blocks,triangles}=renderer.mainTerrainStats;
+      const output='主视图绘制 '+blocks+' / '+renderer.terrainChunks.length+' 块，'+triangles.toLocaleString('zh-CN')+' 个三角形';
+      const stats=$('cullingStats');
+      if(stats.value!==output) stats.value=output;
+    }
   } catch(error) {fail(error);return;}
   measureFrames++;
   if(now-measureStart>=1000) {

@@ -4,7 +4,8 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {performance} = require('node:perf_hooks');
 const context = vm.createContext({assert,performance,console});
-const source = fs.readFileSync(path.join(__dirname,'../dist/terrain.js'),'utf8');
+const source = ['terrain.js','renderer.js'].map(file=>
+  fs.readFileSync(path.join(__dirname,'../dist',file),'utf8')).join('\n');
 vm.runInContext(source+`
   const start = performance.now();
   const t = new Terrain(DEFAULT_TERRAIN);
@@ -13,6 +14,25 @@ vm.runInContext(source+`
   assert.equal(t.triangles.length/3,115200);
   assert.equal(t.edges.length/2,173280);
   assert.equal(t.normalSegments().length/6,961);
+  const {indices,chunks}=packTerrainChunks(t);
+  assert.equal(chunks.length,64);
+  const unorderedTriangles=buffer=>{
+    const result=[];
+    for(let i=0;i<buffer.length;i+=3) result.push(buffer.slice(i,i+3).join('/'));
+    return result.sort();
+  };
+  assert.deepEqual(unorderedTriangles(indices),unorderedTriangles(t.triangles));
+  const planes=frustumPlanes(camera([0,50,0],[0,50,-300],1,1.5).vp);
+  const visible=chunks.filter(chunk=>boundsVisible(chunk,planes));
+  assert.ok(visible.length>0 && visible.length<chunks.length);
+  for(const chunk of chunks) {
+    for(let i=chunk.first;i<chunk.first+chunk.count;i++) {
+      const vertex=indices[i]*6;
+      for(let axis=0;axis<3;axis++) {
+        assert.ok(t.vertices[vertex+axis]>=chunk.min[axis] && t.vertices[vertex+axis]<=chunk.max[axis]);
+      }
+    }
+  }
   const uniqueEdges=new Set();
   for(let i=0;i<t.edges.length;i+=2) {
     const a=t.edges[i],b=t.edges[i+1];

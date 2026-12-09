@@ -26,6 +26,8 @@ float cloud(vec2 p) {
   return grain(p)*.57 + grain(p*2.16+8.1)*.25 + grain(p*4.39)*.12 + grain(p*8.6)*.06;
 }
 
+bool raining() { return uWeather>.9 && uWeather<1.1; }
+
 vec3 sky(vec3 r) {
   float y = max(0.0, r.y);
   float s = max(0.0, dot(r,uSun));
@@ -155,9 +157,11 @@ void main() {
   float pebbles=grain(vP.xz*1.85+2.1);
   vec3 shore=mix(vec3(.165,.177,.139),vec3(.54,.47,.32),.36*broad+.64*pebbles);
   shore*=.68+.32*smoothstep(lake-.3,lake+3.4,vP.y);
-  surface = mix(shore,surface,smoothstep(lake+.5,lake+9.0,vP.y+broad*3.1));
-  float wet = uWeather>.8 ? .82 : 1.0;
-  vec3 lit = lightSurface(surface*(.77+.29*broad+.16*micro)*wet,n,vP,.028+(.025*(1.0-rockWeight)));
+  float grassline=smoothstep(lake+.5,lake+9.0,vP.y+broad*3.1);
+  surface = mix(shore,surface,grassline);
+  float wet=raining()?mix(1.0,rockWeight,grassline)*(1.0-snow):0.0;
+  float specular=.028+.025*(1.0-rockWeight)+.14*wet;
+  vec3 lit = lightSurface(surface*(.77+.29*broad+.16*micro)*(1.0-.22*wet),n,vP,specular);
   frag=vec4(grade(fogged(lit,vP)),1.0);
 }`,
 instance: `#version 300 es
@@ -176,13 +180,24 @@ out vec4 vVar;
 out float vLocalY;
 void main() {
   vec3 p=position;
+  float foreground=1.0-smoothstep(90.0,215.0,distance(originSize.xz,vec2(118.0,290.0)));
+  vec3 shape=vec3(1.0);
+  if(uKind==2) {
+    vec3 profile=variation.y<.33 ? vec3(1.35,.63,.89) :
+      (variation.y<.66 ? vec3(.85,1.18,1.07) : vec3(.97,.86,1.31));
+    shape=mix(shape,profile,foreground);
+  } else if(uKind<2) {
+    vec3 profile=vec3(.75+.58*variation.z,.88+.23*variation.w,.79+.49*variation.z);
+    shape=mix(shape,profile,foreground);
+  }
+  p*=shape;
   float wind=(sin(uTime*1.9+originSize.x*.11+originSize.z*.083)+sin(uTime*3.7+variation.z*6.0)*.31);
   float flexible = uKind>=3 ? .13 : (uKind==2 ? 0.0 : .019);
   p.x += (wind+.5)*p.y*flexible*(1.0+uWeather*1.4);
   float s=sin(variation.x), c=cos(variation.x);
   mat2 rot=mat2(c,s,-s,c);
   p.xz = rot * p.xz;
-  vN = normal;
+  vN = normal/shape;
   vN.xz = rot * vN.xz;
   vP = originSize.xyz + p*originSize.w;
   vTraits = traits;
@@ -202,7 +217,12 @@ void main() {
   if (uPass == 1 && vP.y < lake+.06) discard;
   float detail = vTraits.y*.43 + vVar.y*.57;
   vec3 c;
-  if (uKind==2) c=mix(vec3(.24,.27,.26),vec3(.44,.46,.42),detail);
+  if (uKind==2) {
+    c=mix(vec3(.24,.27,.26),vec3(.44,.46,.42),detail);
+    float closeDetail=1.0-smoothstep(45.0,105.0,distance(uEye,vP));
+    float strata=grain(vec2(vP.y*.89+vP.x*.25,vP.z*.42));
+    c*=mix(1.0,.78+.35*strata,closeDetail);
+  }
   else if(uKind==4) {
     if(vTraits.x<.5) c=mix(vec3(.12,.255,.114),vec3(.29,.39,.13),detail);
     else {
@@ -232,11 +252,12 @@ void main() {
       float frost = smoothstep(.18,.82,normalize(vN).y)*(.42+.45*vVar.z);
       c=mix(c,vec3(.69,.76,.79),frost);
     }
-    c *= .73+.27*smoothstep(0.0,uKind==0?15.0:9.0,vLocalY);
+    c *= (.73+.27*smoothstep(0.0,uKind==0?15.0:9.0,vLocalY))*(.91+.19*vVar.z);
   }
   vec3 n=normalize(vN);
   if (uKind>=3) n=normalize(vec3(n.x*.38,.9,n.z*.38));
-  frag=vec4(grade(fogged(lightSurface(c,n,vP,.013),vP)),1);
+  float wet=uKind==2 && raining()?1.0:0.0;
+  frag=vec4(grade(fogged(lightSurface(c*(1.0-.18*wet),n,vP,.013+.12*wet),vP)),1);
 }`,
 water: `
 in vec3 vP;
@@ -252,6 +273,20 @@ float bed(vec2 xz) {
   float c=texelFetch(uHeight,i+ivec2(0,1),0).r,d=texelFetch(uHeight,i+1,0).r;
   return f.x+f.y<1.0 ? a+f.x*(b-a)+f.y*(c-a) : d+(1.0-f.x)*(c-d)+(1.0-f.y)*(b-d);
 }
+vec3 rainRing(vec2 point,float salt,float width) {
+  vec2 cell=floor(point);
+  float clock=uTime*.88+hash(cell+salt);
+  float age=fract(clock);
+  if(age>.76 || hash(cell+floor(clock)*vec2(11.7,7.3)+salt)<.24) return vec3(0);
+  vec2 center=.5+.34*(vec2(hash(cell+salt+floor(clock)*3.19),
+                          hash(cell-salt-floor(clock)*7.13))-.5);
+  vec2 delta=fract(point)-center;
+  float distanceToCenter=length(delta);
+  float radius=mix(.025,.29,age/.76);
+  float edge=distanceToCenter-radius;
+  float ring=(1.0-smoothstep(.0,width,abs(edge)))*(1.0-smoothstep(.12,.76,age));
+  return vec3(delta/max(distanceToCenter,.001)*ring*clamp(-edge/width,-1.0,1.0),ring);
+}
 void main() {
   vec2 p=vP.xz;
   float depth=max(0.0,lake-bed(p));
@@ -263,7 +298,16 @@ void main() {
   float w3=dot(p,vec2(.55,.16))+uTime*1.92+grain(p*.07)*3.0;
   float w4=dot(p,vec2(.055,.077))-uTime*.51;
   float ripple=(.54+.46*smoothstep(0.0,6.0,depth))*(1.0+uWeather*.9);
-  vec3 n=normalize(vec3((sin(w1)*.021+sin(w2)*.011+sin(w3)*.009)*ripple,1.0,(cos(w4)*.025+cos(w2)*.009+sin(w3)*.008)*ripple));
+  vec3 impacts=vec3(0);
+  vec2 rainGrid=p/5.2;
+  float ringWidth=clamp(fwidth(rainGrid.x)+fwidth(rainGrid.y),.016,.038);
+  if(raining()) {
+    float fade=1.0-smoothstep(50.0,155.0,length(uEye-vP));
+    if(fade>0.0) impacts=(rainRing(rainGrid,13.1,ringWidth)+rainRing(rainGrid+.47,73.2,ringWidth))*fade;
+  }
+  vec2 slope=vec2(sin(w1)*.021+sin(w2)*.011+sin(w3)*.009,cos(w4)*.025+cos(w2)*.009+sin(w3)*.008);
+  slope=slope*ripple+impacts.xy*.11;
+  vec3 n=normalize(vec3(slope.x,1.0,slope.y));
   vec3 r=reflect(-v,n);
   vec3 refl=texture(uReflection, clamp(uv+vec2(n.x,n.z)*.16,.004,.996)).rgb;
   float fresnel=.10+.84*pow(1.0-max(0.0,dot(n,v)),3.4);
@@ -275,7 +319,8 @@ void main() {
   float foam=shoreline*smoothstep(.47,.79,grain(p*1.08+vec2(uTime*.21)))*
     (.57+.43*sin(w2+w1*.13))*smoothstep(.01,.25,depth);
   float shimmer = .83+.17*grain(p*.93+uTime*.27);
-  vec3 c=mix(grade(fogged(water,vP)),refl*shimmer,fresnel+.115)+uLight*glint*.55+vec3(.29,.34,.25)*foam*uDay;
+  vec3 c=mix(grade(fogged(water,vP)),refl*shimmer,min(1.0,fresnel+.115))+uLight*glint*.55+vec3(.29,.34,.25)*foam*uDay;
+  c+=vec3(.45,.68,.72)*impacts.z*(.026+.066*uDay);
   frag=vec4(c,1.0);
 }`,
 lineVertex: `#version 300 es
