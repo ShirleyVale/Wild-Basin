@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101e20">
+  <meta name="description" content="以 WebGL 2.0 实时生成的高山湖谷。自由漫游、切换季节与天气，在算法实验室拆解 Perlin 地形。">
+  <title>岚谷 · Wild Basin</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="terrain.js"></script>
+  <script defer src="shaders.js"></script>
+  <script defer src="renderer.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body data-page="home">
+  <main id="experience" aria-label="岚谷实时三维探索">
+    <canvas id="world" tabindex="0" aria-label="三维地形。拖动视角，使用 WASD 或方向键移动。"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <header class="topbar ui">
+      <button class="brand" id="home" aria-label="返回岚谷首页">
+        <span class="mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M2.5 22 11 8l4 6 2.7-4.2L25.5 22H2.5Z M7.9 13.2l3.1 2.5 2.6-2.6M15 14l5.4 8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span><b>岚 谷</b><small>WILD BASIN</small></span>
+      </button>
+      <nav class="nav" aria-label="作品视图">
+        <button id="navExplore" aria-pressed="true">场景探索</button>
+        <button id="navLab" aria-pressed="false">算法实验室</button>
+      </nav>
+      <div class="header-tools">
+        <button class="plain icon-txt" id="photo" title="摄影模式 P"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h4l2-2h4l2 2h4v12H4z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" stroke="currentColor" stroke-width="1.4"/></svg><span>摄影</span></button>
+        <button class="plain help-btn" id="help" aria-label="操作指南" title="操作指南">?</button>
+      </div>
+    </header>
+
+    <section class="hero ui" id="hero" aria-labelledby="hero-title">
+      <div class="eyebrow"><i></i> 实时地形探索 <span> / </span> WEBGL 2.0</div>
+      <h1 id="hero-title">岚谷</h1>
+      <p class="english-title">WILD BASIN</p>
+      <p class="hero-copy">越过林线，沿着光走进高山湖谷。<br>每片地形，由种子与噪声实时生成。</p>
+      <div class="hero-actions">
+        <button class="primary" id="enter"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.35"/><path d="m14.8 9.2-1.6 4-4 1.6 1.6-4 4-1.6Z" fill="currentColor"/></svg>进入探索</button>
+        <button class="glass" id="tour"><svg viewBox="0 0 24 24" fill="none"><path d="m9 5 11 7-11 7V5Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg>播放导览</button>
+      </div>
+    </section>
+
+    <aside id="envPanel" class="environment panel ui" aria-label="环境与地形设置">
+      <div class="panel-eyebrow">ENVIRONMENT</div>
+      <div class="panel-head">
+        <h2>环境</h2>
+        <button id="envToggle" class="collapse" aria-expanded="true" aria-controls="envBody" title="展开或收起环境">−</button>
+      </div>
+      <div id="envBody">
+        <div class="field"><div class="label-row"><span>时段</span><button class="inline-button" id="cycle" aria-pressed="false">循环</button></div>
+          <div class="seg" id="period">
+            <button data-value="0" aria-pressed="false">晨雾</button><button data-value="1" aria-pressed="false">晴昼</button><button data-value="2" aria-pressed="true">落日</button><button data-value="3" aria-pressed="false">星夜</button>
+          </div>
+        </div>
+        <div class="field"><div class="label-row">季节</div>
+          <div class="seg" id="season">
+            <button data-value="0" aria-pressed="false">春</button><button data-value="1" aria-pressed="true">夏</button><button data-value="2" aria-pressed="false">秋</button><button data-value="3" aria-pressed="false">冬</button>
+          </div>
+        </div>
+        <div class="field"><div class="label-row">天气</div>
+          <div class="seg" id="weather">
+            <button data-value="clear" aria-pressed="true">晴</button><button data-value="fog" aria-pressed="false">雾</button><button data-value="rain" aria-pressed="false">雨</button><button data-value="snow" aria-pressed="false">雪</button>
+          </div>
+        </div>
+        <button id="paramsToggle" class="panel-footer" aria-controls="controls" aria-expanded="false"><span>地形参数</span><span id="paramsSign">＋</span></button>
+        <div id="controls" hidden></div>
+      </div>
+    </aside>
+
+    <aside id="lab" class="lab panel ui" hidden aria-label="图形学算法实验室">
+      <div class="panel-eyebrow">GRAPHICS LAB</div>
+      <div class="panel-head">
+        <h2>图形学算法实验室</h2>
+        <button id="labClose" class="collapse" title="关闭实验室" aria-label="关闭实验室">×</button>
+      </div>
+      <div id="modes" class="lab-modes" aria-label="显示模式">
+        <button data-value="0" aria-pressed="true">最终着色</button><button data-value="1" aria-pressed="false">高度</button>
+        <button data-value="2" aria-pressed="false">线框</button><button data-value="3" aria-pressed="false">顶点法线</button>
+        <button data-value="4" aria-pressed="false">噪声</button>
+      </div>
+      <div class="lab-map">
+        <canvas id="map" width="300" height="136" aria-label="当前地形数据图"></canvas>
+        <div class="map-key"><span id="mapLow"></span><span class="gradient" id="mapGradient"></span><span id="mapHigh"></span></div>
+      </div>
+      <div id="layers" class="layer-controls" hidden>
+        <label for="octave">噪声分层</label>
+        <select id="octave"><option value="-1">叠加 fBm</option></select>
+      </div>
+      <div class="lab-description">
+        <h3 id="algorithmTitle"></h3>
+        <p id="algorithmText"></p>
+        <code id="equation"></code>
+      </div>
+      <div class="lab-stats">
+        <div><span>顶点</span><strong id="vertexCount"></strong></div>
+        <div><span>三角形</span><strong id="triangleCount"></strong></div>
+        <div><span>最高点</span><strong id="maxHeight"></strong></div>
+      </div>
+      <button id="labParams" class="panel-footer" aria-expanded="false" aria-controls="controls"><span>地形参数</span><span id="labParamsSign">＋</span></button>
+      <div id="labControlHost"></div>
+    </aside>
+
+    <section class="tour-ui ui" id="tourUi" hidden aria-label="自动导览">
+      <div class="tour-track"><span id="tourProgress"></span></div>
+      <div class="tour-row"><div><div class="panel-eyebrow" id="tourCount"></div><strong id="tourTitle"></strong></div>
+        <button class="glass" id="tourPause">暂停</button><button class="glass" id="tourEnd">退出导览</button>
+      </div>
+    </section>
+
+    <div class="photo-frame" id="photoFrame" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <section class="photo-tools panel ui" id="photoTools" hidden aria-label="摄影设置">
+      <div><strong>摄影模式</strong><span>拖动构图 · WASD 移动</span></div>
+      <label>视场角 <input id="photoFov" type="range" min="32" max="87" value="52"><output id="fovValue">52°</output></label>
+      <button class="primary" id="capture">保存 PNG</button><button class="glass" id="photoExit">退出</button>
+    </section>
+
+    <div class="touch-controls ui" aria-label="触屏移动">
+      <button data-key="KeyW" aria-label="前进">▲</button>
+      <button data-key="KeyA" aria-label="向左">◀</button>
+      <button data-key="KeyS" aria-label="后退">▼</button>
+      <button data-key="KeyD" aria-label="向右">▶</button>
+      <button data-key="KeyE" data-flight aria-label="上升">＋</button>
+      <button data-key="KeyQ" data-flight aria-label="下降">−</button>
+    </div>
+
+    <footer class="hud ui">
+      <div class="telemetry" aria-label="场景读数">
+        <div><small>地形种子</small><strong id="seedRead">43127</strong></div>
+        <div><small>相机海拔</small><strong id="altitude">—</strong></div>
+        <div class="speed"><small>实时帧率</small><strong id="fps" title="过去约 1 秒的渲染帧率">—</strong></div>
+      </div>
+      <div class="movement" id="movement">
+        <div class="seg camera-switch" id="cameras" aria-label="移动方式"><button data-value="fly" aria-pressed="true">飞行</button><button data-value="walk" aria-pressed="false">漫游</button></div>
+        <button id="replay" class="plain small-action">导览</button>
+        <button id="reset" class="plain small-action">重置</button>
+      </div>
+      <div id="hint" class="hint"><span class="live-dot"></span> 实时渲染 <span class="hint-divider"></span> <kbd>W A S D</kbd> 移动 <span>·</span> 拖动观察</div>
+    </footer>
+
+    <div id="notice" class="notice ui" role="status" hidden></div>
+    <div id="loading" class="loading" role="status"><span>正在生成岚谷</span></div>
+    <section id="fatal" class="fatal panel" hidden role="alert"><h2>无法启动三维场景</h2><p id="fatalMessage"></p><button id="reload" class="primary">重新加载</button></section>
+
+    <dialog id="guide" class="panel">
+      <div class="panel-eyebrow">FIELD GUIDE</div>
+      <div class="panel-head"><h2>操作指南</h2><button id="closeGuide" class="collapse" aria-label="关闭指南">×</button></div>
+      <dl><dt>观察</dt><dd>鼠标拖动或单指滑动。滚轮可调整视场角。</dd>
+        <dt>移动</dt><dd>WASD 或方向键移动，按住 Shift 加速。触屏可用方向按钮。</dd>
+        <dt>飞行</dt><dd>Q 下降，E 上升。漫游相机贴合地面，并沿湖岸移动。</dd>
+        <dt>分析</dt><dd>算法实验室可切换高度、三角网、法线和多层噪声。</dd>
+        <dt>摄影</dt><dd>按 P 开关摄影模式，保存当前实时画面。Esc 退出摄影或导览。</dd>
+      </dl>
+    </dialog>
+
+    <template id="terrainControls">
+      <div class="parameter-stack">
+        <label for="seed">种子</label>
+        <div class="seed-group"><input id="seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" aria-label="种子"><button id="seedApply">应用</button><button id="reroll" title="生成新随机种子">随机</button></div>
+        <label class="range-label" for="relief">起伏 <output data-output="relief"></output></label><input id="relief" type="range" min=".55" max="1.50" step=".01">
+        <label class="range-label" for="frequency">噪声频率 <output data-output="frequency"></output></label><input id="frequency" type="range" min=".45" max="2.40" step=".01">
+        <label class="range-label" for="octaves">叠加层数 <output data-output="octaves"></output></label><input id="octaves" type="range" min="1" max="7" step="1">
+        <label class="range-label" for="persistence">振幅衰减 <output data-output="persistence"></output></label><input id="persistence" type="range" min=".25" max=".80" step=".01">
+        <label class="range-label" for="quality">渲染品质</label>
+        <select id="quality"><option value="standard">标准</option><option value="economy">省电</option></select>
+      </div>
+    </template>
+  </main>
+</body>
+</html>
